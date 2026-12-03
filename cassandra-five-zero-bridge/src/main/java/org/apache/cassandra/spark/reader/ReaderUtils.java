@@ -97,6 +97,7 @@ public final class ReaderUtils extends TokenUtils
           .filter(constructor -> constructor.getParameterCount() == 5)
           .findFirst()
           .orElseThrow(() -> new RuntimeException("Could not find SerializationHeader.Component constructor"));
+    private static final boolean CLUSTERING_TYPES_AS_ARRAY = SERIALIZATION_HEADER.getParameterTypes()[1].isArray();
     public static final ByteBuffer SUPER_COLUMN_MAP_COLUMN = ByteBufferUtil.EMPTY_BYTE_BUFFER;
 
     public static Descriptor constructDescriptor(@NotNull String keyspace, @NotNull String table, @NotNull SSTable ssTable)
@@ -468,7 +469,9 @@ public final class ReaderUtils extends TokenUtils
         {
             // TODO: We should expose this code in Cassandra to make it easier to do this with unit tests in Cassandra
             return (SerializationHeader.Component) SERIALIZATION_HEADER.newInstance(keyType,
-                                                                                    clusteringTypes,
+                                                                                    CLUSTERING_TYPES_AS_ARRAY
+                                                                                    ? clusteringTypes.toArray(new AbstractType<?>[0])
+                                                                                    : clusteringTypes,
                                                                                     staticColumns,
                                                                                     regularColumns,
                                                                                     stats);

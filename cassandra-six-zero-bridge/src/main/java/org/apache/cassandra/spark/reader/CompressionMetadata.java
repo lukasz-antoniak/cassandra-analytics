@@ -23,6 +23,7 @@ import java.io.DataInputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.PushbackInputStream;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -182,9 +183,17 @@ public class CompressionMetadata extends AbstractCompressionMetadata implements 
         // versions big-pa and bti-ea. A null CompressionDictionaryManager selects the offline decode, and the
         // constructor takes over what the manager would own. deserialize returns null on end of file, which covers
         // every SSTable that an earlier Cassandra version wrote.
-        Ref<? extends CompressionDictionary> dictionaryRef = CompressionDictionary.deserialize(inData, null);
+        PushbackInputStream dictionaryInput = new PushbackInputStream(inData);
+        CompressionDictionary dictionary = null;
 
-        return new CompressionMetadata(dataLength, chunkOffsets, params, crcCheckChance, dictionaryRef.get());
+        int firstByte = dictionaryInput.read();
+        if (firstByte != -1)
+        {
+            dictionaryInput.unread(firstByte);
+            dictionary = CompressionDictionary.read(new DataInputStream(dictionaryInput));
+        }
+
+        return new CompressionMetadata(dataLength, chunkOffsets, params, crcCheckChance, dictionary);
     }
 
     @Nullable
