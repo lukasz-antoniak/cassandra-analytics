@@ -28,6 +28,7 @@ import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -130,7 +131,7 @@ public class ReaderUtilsTests
                     SerializationHeader.Component header = (SerializationHeader.Component) componentMap.get(MetadataType.HEADER);
                     assertThat(header).isNotNull();
                     assertThat(header.getKeyType().toString()).isEqualTo("org.apache.cassandra.db.marshal.Int32Type");
-                    List<AbstractType<?>> clusteringTypes = header.getClusteringTypes();
+                    List<AbstractType<?>> clusteringTypes = asList(header.getClusteringTypes());
                     assertThat(clusteringTypes.size()).isEqualTo(1);
                     assertThat(clusteringTypes.get(0).toString()).isEqualTo("org.apache.cassandra.db.marshal.Int32Type");
                     assertThat(header.getStaticColumns().isEmpty()).isTrue();
@@ -143,6 +144,18 @@ public class ReaderUtilsTests
                     throw new RuntimeException(exception);
                 }
             });
+    }
+
+    // used by cassandra 5.0
+    private static <T> List<T> asList(List<T> list)
+    {
+        return list;
+    }
+
+    // used by cassandra 6.0
+    private static <T> List<T> asList(T[] array)
+    {
+        return Arrays.asList(array);
     }
 
     @Test

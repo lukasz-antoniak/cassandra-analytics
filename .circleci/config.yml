@@ -392,7 +392,7 @@ workflows:
               spark: ["3"]
               scala: ["2.13"]
               jdk: ["11"]
-              cassandra: ["5.0.7"]
+              cassandra: ["5.0.10"]
 
       # Cassandra 5.0 on Spark 4 / Scala 2.13 / JDK 17
       - int-test:
@@ -404,7 +404,7 @@ workflows:
               spark: ["4"]
               scala: ["2.13"]
               jdk: ["17"]
-              cassandra: ["5.0.7"]
+              cassandra: ["5.0.10"]
 
       # Cassandra 6.0 on Spark 4 / Scala 2.13 / JDK 17.
       # The value is the dtest jar version, which is the Cassandra base.version at the pinned tag.

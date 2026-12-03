@@ -194,7 +194,7 @@ class SSTableIndexFileAccessTests
         File file = new File("build/data/" + COMPONENT);
         assertThat(file.exists()).isFalse();
 
-        try (FileHandle handle = access.open(file);
+        try (FileHandle handle = access.open(file, false);
              RandomAccessReader reader = handle.createReader())
         {
             assertRead(reader, data, REMOTE_READ_BUFFER_SIZE - 11, 64);

@@ -66,7 +66,7 @@ public final class SSTableIndexFileAccess implements IndexDescriptor.FileAccess
     }
 
     @Override
-    public FileHandle open(File file)
+    public FileHandle open(File file, boolean mmap)
     {
         String componentName = file.name();
         if (!exists(file))

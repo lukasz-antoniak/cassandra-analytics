@@ -182,9 +182,9 @@ public class CompressionMetadata extends AbstractCompressionMetadata implements 
         // versions big-pa and bti-ea. A null CompressionDictionaryManager selects the offline decode, and the
         // constructor takes over what the manager would own. deserialize returns null on end of file, which covers
         // every SSTable that an earlier Cassandra version wrote.
-        CompressionDictionary dictionary = CompressionDictionary.deserialize(inData, null);
+        Ref<? extends CompressionDictionary> dictionaryRef = CompressionDictionary.deserialize(inData, null);
 
-        return new CompressionMetadata(dataLength, chunkOffsets, params, crcCheckChance, dictionary);
+        return new CompressionMetadata(dataLength, chunkOffsets, params, crcCheckChance, dictionaryRef.get());
     }
 
     @Nullable

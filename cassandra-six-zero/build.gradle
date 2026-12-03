@@ -24,6 +24,11 @@ plugins {
     id('com.github.johnrengelman.shadow')
 }
 
+repositories {
+    mavenCentral()
+    mavenLocal()
+}
+
 dependencies {
     implementation(group: 'org.apache.cassandra', name: 'cassandra-all', version: "$cassandra60Version") {
         // Exclude JNA libraries from the cassandra-all dependency tree because Spark has its own version
