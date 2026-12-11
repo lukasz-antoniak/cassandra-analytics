@@ -61,6 +61,7 @@ public final class CqlUtils
     private static final Pattern NEWLINE_PATTERN = Pattern.compile("\n");
     private static final Pattern ESCAPED_DOUBLE_BACKSLASH = Pattern.compile("\\\\");
     private static final Pattern COMPACTION_STRATEGY_PATTERN = Pattern.compile("compaction\\s*=\\s*\\{\\s*'class'\\s*:\\s*'([^']+)'");
+    private static final Pattern QUOTED_TEXT_PATTERN = Pattern.compile("\"(?:[^\"\\\\]++|\"\")*+\"|'(?:[^']++|'')*+'");
 
     private CqlUtils()
     {
@@ -73,6 +74,30 @@ public final class CqlUtils
         result = NEWLINE_PATTERN.matcher(result).replaceAll("");
         result = ESCAPED_DOUBLE_BACKSLASH.matcher(result).replaceAll("");
         return result;
+    }
+
+    /**
+     * Mask single-quoted literals without changing offsets into the original CQL.
+     * Double-quoted identifiers are skipped, including doubled double quotes.
+     */
+    private static String maskStringLiterals(String cql)
+    {
+        char[] masked = cql.toCharArray();
+        Matcher matcher = QUOTED_TEXT_PATTERN.matcher(cql);
+        while (matcher.find())
+        {
+            if (cql.charAt(matcher.start()) == '\'')
+            {
+                Arrays.fill(masked, matcher.start(), matcher.end(), ' ');
+            }
+        }
+        return new String(masked);
+    }
+
+    private static String identifierPattern(String identifier)
+    {
+        String quoted = "\"" + identifier.replace("\"", "\"\"") + "\"";
+        return "(?:" + Pattern.quote(quoted) + "|" + Pattern.quote(identifier) + ")";
     }
 
     private static String removeTableProps(@NotNull String schema)
@@ -191,8 +216,9 @@ public final class CqlUtils
                                                    @NotNull String table,
                                                    boolean withTableProps)
     {
-        Pattern pattern = Pattern.compile(String.format("CREATE TABLE (IF NOT EXISTS)? ?\"?%s?\"?\\.{1}\"?%s\"?[^;]*;", keyspace, table));
-        Matcher matcher = pattern.matcher(createStatementToClean);
+        Pattern pattern = Pattern.compile("CREATE TABLE\\s+(?:IF NOT EXISTS\\s+)?"
+                                          + identifierPattern(keyspace) + "\\." + identifierPattern(table) + "\\s*\\([^;]*;");
+        Matcher matcher = pattern.matcher(maskStringLiterals(createStatementToClean));
         if (matcher.find())
         {
             String fullSchema = createStatementToClean.substring(matcher.start(0), matcher.end(0));
@@ -227,7 +253,7 @@ public final class CqlUtils
             return overrideTableProps;
         }
         Pattern pattern = Pattern.compile("(" + properties.stream().collect(Collectors.joining("|")) + ") = (([\\w|.]+)|(\\{[^}]+}))");
-        Matcher matcher = pattern.matcher(schemaStr);
+        Matcher matcher = pattern.matcher(maskStringLiterals(schemaStr));
 
         while (matcher.find())
         {
@@ -241,7 +267,7 @@ public final class CqlUtils
     static String extractClustering(String schemaStr)
     {
         Pattern pattern = Pattern.compile("CLUSTERING ORDER BY \\([^)]*");
-        Matcher matcher = pattern.matcher(schemaStr);
+        Matcher matcher = pattern.matcher(maskStringLiterals(schemaStr));
         if (matcher.find())
         {
             return schemaStr.substring(matcher.start(0), matcher.end(0) + 1);
@@ -251,12 +277,12 @@ public final class CqlUtils
 
     public static Set<String> extractUdts(@NotNull String schemaStr, @NotNull String keyspace)
     {
-        Pattern pattern = Pattern.compile(String.format("CREATE TYPE (IF NOT EXISTS)? ?\"?%s\"?\\.{1}[^;]*;", keyspace));
-        Matcher matcher = pattern.matcher(schemaStr);
+        Pattern pattern = Pattern.compile("CREATE TYPE\\s+(?:IF NOT EXISTS\\s+)?" + identifierPattern(keyspace) + "\\.[^;]*;");
+        Matcher matcher = pattern.matcher(maskStringLiterals(schemaStr));
         Set<String> result = new HashSet<>();
         while (matcher.find())
         {
-            result.add(cleanCql(matcher.group()));
+            result.add(cleanCql(schemaStr.substring(matcher.start(), matcher.end())));
         }
         return result;
     }
@@ -264,8 +290,10 @@ public final class CqlUtils
     public static int extractIndexCount(@NotNull String schemaStr, @NotNull String keyspace, @NotNull String table)
     {
         String cleaned = cleanCql(schemaStr);
-        Pattern pattern = Pattern.compile(String.format("CREATE (CUSTOM )?INDEX \"?[^ ]* ON ?\"?%s?\"?\\.{1}\"?%s\"?[^;]*;", keyspace, table));
-        Matcher matcher = pattern.matcher(cleaned);
+        Pattern pattern = Pattern.compile("CREATE (?:CUSTOM )?INDEX\\s+(?:IF NOT EXISTS\\s+)?"
+                                          + "(?:(?:\"(?:[^\"]|\"\")*\"|\\w+)\\s+)?ON\\s+"
+                                          + identifierPattern(keyspace) + "\\." + identifierPattern(table) + "\\s*\\([^;]*;");
+        Matcher matcher = pattern.matcher(maskStringLiterals(cleaned));
         int indexCount = 0;
         while (matcher.find())
         {

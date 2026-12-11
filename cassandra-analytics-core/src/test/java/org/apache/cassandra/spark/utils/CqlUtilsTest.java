@@ -831,6 +831,81 @@ public class CqlUtilsTest extends VersionRunner
         assertThat(createStmts.containsKey(TableIdentifier.of("ks2", "tb4"))).isTrue();
     }
 
+    @Test
+    public void testExtractTableSchemaIgnoresQuotedDdl()
+    {
+        String schema1 = "CREATE TABLE ks.other (id int PRIMARY KEY) WITH comment = "
+                        + "'It''s fake: CREATE TABLE ks.target (id text PRIMARY KEY);';"
+                        + "CREATE TABLE ks.target_archive (id bigint PRIMARY KEY);"
+                        + "CREATE TABLE ks.target (id int PRIMARY KEY) WITH comment = 'a; b' "
+                        + "AND default_time_to_live = 3600;";
+
+        assertThat(CqlUtils.extractTableSchema(schema1, "ks", "target"))
+        .isEqualTo("CREATE TABLE ks.target (id int PRIMARY KEY) WITH default_time_to_live = 3600;");
+
+        String schema2 = "CREATE TABLE ks.other (id int PRIMARY KEY) WITH comment = "
+                         + "'CREATE TABLE ks.missing (id int PRIMARY KEY);';";
+        assertThatThrownBy(() -> CqlUtils.extractTableSchema(schema2, "ks", "missing"))
+        .hasMessage("Could not find schema for table: ks.missing");
+    }
+
+    @Test
+    public void testExtractUdtsIgnoresQuotedDdl()
+    {
+        String schema = "CREATE TABLE ks.t (id int PRIMARY KEY) WITH comment = "
+                        + "'It''s fake: CREATE TYPE ks.invalid (v text);';\n"
+                        + "CREATE TYPE ks.real (v int);\n"
+                        + "CREATE TYPE ks_extra.other (v text);";
+
+        assertThat(CqlUtils.extractUdts(schema, "ks")).containsExactly("CREATE TYPE ks.real (v int);");
+    }
+
+    @Test
+    public void testExtractIndexCountIgnoresQuotedDdl()
+    {
+        String schema = "CREATE TABLE ks.t (id int PRIMARY KEY, v text) WITH comment = "
+                        + "'It''s fake: CREATE INDEX fake ON ks.t (v);';"
+                        + "CREATE INDEX other ON ks.t_extra (v);"
+                        + "CREATE CUSTOM INDEX \"real index\" ON ks.t (v) USING 'example;class' "
+                        + "WITH OPTIONS = {'key': 'CREATE INDEX fake ON ks.t (v);'};"
+                        + "CREATE INDEX ON ks.t (v);";
+
+        assertThat(CqlUtils.extractIndexCount(schema, "ks", "t")).isEqualTo(2);
+    }
+
+    @Test
+    public void testSchemaExtractionQuotesIdentifiers()
+    {
+        String schema = "CREATE TABLE kxs.tx (id text PRIMARY KEY);"
+                        + "CREATE TABLE \"k.s\".\"t.\" (id int PRIMARY KEY);"
+                        + "CREATE TYPE kxs.fake (v text);"
+                        + "CREATE TYPE \"k.s\".real (v int);"
+                        + "CREATE INDEX invalid ON kxs.tx (id);"
+                        + "CREATE INDEX real ON \"k.s\".\"t.\" (id);";
+
+        assertThat(CqlUtils.extractTableSchema(schema, "k.s", "t."))
+        .isEqualTo("CREATE TABLE \"k.s\".\"t.\" (id int PRIMARY KEY);");
+        assertThat(CqlUtils.extractUdts(schema, "k.s")).containsExactly("CREATE TYPE \"k.s\".real (v int);");
+        assertThat(CqlUtils.extractIndexCount(schema, "k.s", "t.")).isEqualTo(1);
+    }
+
+    @Test
+    public void testExtractTablePropertiesIgnoresQuotedText()
+    {
+        String schema = "CREATE TABLE ks.t (id int, \"it's\" int, PRIMARY KEY (id, \"it's\")) "
+                        + "WITH comment = 'CLUSTERING ORDER BY (fake DESC); default_time_to_live = 999 "
+                        + "compression = {fake}' AND CLUSTERING ORDER BY (\"it's\" ASC) "
+                        + "AND compression = {'class': 'example', 'option': 'a}b'} "
+                        + "AND default_time_to_live = 42;";
+
+        assertThat(CqlUtils.extractTableSchema(schema, "ks", "t"))
+        .isEqualTo("CREATE TABLE ks.t (id int, \"it's\" int, PRIMARY KEY (id, \"it's\")) "
+                   + "WITH CLUSTERING ORDER BY (\"it's\" ASC)"
+                   + " AND compression = {'class': 'example', 'option': 'a}b'} AND default_time_to_live = 42;");
+        assertThat(CqlUtils.extractTableSchema("CREATE TABLE ks.t (id int PRIMARY KEY) "
+                                               + "WITH comment = '' AND default_time_to_live = 10;", "ks", "t"))
+        .isEqualTo("CREATE TABLE ks.t (id int PRIMARY KEY) WITH default_time_to_live = 10;");
+    }
 
     @Test
     public void testTimeRangeFilterSupported()
