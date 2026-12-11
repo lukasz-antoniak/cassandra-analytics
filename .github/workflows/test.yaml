@@ -36,6 +36,15 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: 11
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Cache Maven repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-jdk11-${{ github.sha }}
+          restore-keys: |
+            maven-repo-jdk11
       - run: |
           sudo apt-get update
 
@@ -65,11 +74,6 @@ jobs:
           ./scripts/build-dependencies.sh
 
           ./gradlew --no-daemon --max-workers=2 codeCheckTasks
-      - name: Cache Maven repository
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2
-          key: maven-repo-jdk11-${{ github.sha }}
       - name: Cache workspace
         id: cache-build-save
         uses: actions/cache/save@v4
@@ -97,6 +101,15 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: 17
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+      - name: Cache Maven repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: maven-repo-jdk17-${{ github.sha }}
+          restore-keys: |
+            maven-repo-jdk17
       - run: |
           sudo apt-get update
 
@@ -128,11 +141,6 @@ jobs:
           ./scripts/build-dependencies.sh
 
           ./gradlew codeCheckTasks
-      - name: Cache Maven repository
-        uses: actions/cache@v4
-        with:
-          path: ~/.m2
-          key: maven-repo-jdk17-${{ github.sha }}
       - name: Cache workspace
         id: cache-build-save
         uses: actions/cache/save@v4
@@ -185,6 +193,8 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.jdk }}
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
       - run: |
           sudo bash -c 'for i in {2..20}; do echo 127.0.0.${i} localhost${i} >> /etc/hosts; done'
           for i in {2..20}
@@ -195,8 +205,10 @@ jobs:
       - name: Cache Maven repository
         uses: actions/cache@v4
         with:
-          path: ~/.m2
+          path: ~/.m2/repository
           key: maven-repo-jdk${{ matrix.jdk }}-${{ github.sha }}
+          restore-keys: |
+            maven-repo-jdk${{ matrix.jdk }}
       - name: Download dtest jars
         uses: actions/download-artifact@v4
         with:
@@ -279,6 +291,8 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.jdk }}
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
       - run: |
           sudo bash -c 'for i in {2..20}; do echo 127.0.0.${i} localhost${i} >> /etc/hosts; done'
           for i in {2..20}
@@ -289,8 +303,10 @@ jobs:
       - name: Cache Maven repository
         uses: actions/cache@v4
         with:
-          path: ~/.m2
+          path: ~/.m2/repository
           key: maven-repo-jdk${{ matrix.jdk }}-${{ github.sha }}
+          restore-keys: |
+            maven-repo-jdk${{ matrix.jdk }}
       - name: Download dtest jars
         uses: actions/download-artifact@v4
         with:
