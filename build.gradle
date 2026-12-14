@@ -193,6 +193,8 @@ tasks.named('rat').configure {
   dependsOn(buildIgnoreRatList)
 }
 
+codeCheckTasks.dependsOn(tasks.named('rat'))
+
 subprojects {
   apply(plugin: 'java-library')
   apply(plugin: 'checkstyle')

@@ -167,8 +167,12 @@ jobs:
       - name: Upload Gradle dependencies
         uses: actions/upload-artifact@v4
         with:
-          path: ${{ github.workspace }}
-          key: build-jdk17-${{ github.sha }}
+          name: gradle-dependencies-jdk17
+          path: ${{ runner.temp }}/gradle-dependencies.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
       - name: Upload dtest jars
         uses: actions/upload-artifact@v4
         with:
