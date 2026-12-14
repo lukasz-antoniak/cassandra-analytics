@@ -78,7 +78,7 @@ jobs:
           # Populate the dependency cache for both Scala profiles
           for scala in 2.12 2.13; do
             SCALA_VERSION="$scala" ./gradlew --no-daemon --max-workers=2 --no-build-cache \
-              clean assemble codeCheckTasks check test --test-dry-run
+              clean assemble codeCheckTasks resolveTestDependencies
           done
       - name: Archive Gradle dependencies
         run: |
@@ -158,7 +158,7 @@ jobs:
 
           # Populate the dependency cache for the Spark 4 profile
           ./gradlew --no-daemon --max-workers=2 --no-build-cache \
-            clean assemble codeCheckTasks check test --test-dry-run
+            clean assemble codeCheckTasks resolveTestDependencies
       - name: Archive Gradle dependencies
         run: |
           tar --exclude='*.lock' --exclude='*.lck' --exclude='gc.properties' \

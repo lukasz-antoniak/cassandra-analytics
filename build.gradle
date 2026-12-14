@@ -296,6 +296,15 @@ subprojects {
     println()
     println(version)
   }
+
+  plugins.withId('java') {
+    tasks.register('resolveTestDependencies') {
+      doLast {
+        configurations.testCompileClasspath.resolve()
+        configurations.testRuntimeClasspath.resolve()
+      }
+    }
+  }
 }
 
 distributions {
