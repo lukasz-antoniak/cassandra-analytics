@@ -62,12 +62,12 @@ public final class CqlUtils
     private static final Pattern QUOTED_TEXT_PATTERN = Pattern.compile(QUOTED_IDENTIFIER_PATTERN + "|'(?:[^']++|'')*+'");
     private static final String ESCAPED_QUOTE = Pattern.quote("\\\"");
     private static final String ESCAPED_IDENTIFIER_PATTERN = ESCAPED_QUOTE
-                                                            + "(?:[^\"\\\\]++|\\\\(?!\")|"
-                                                            + ESCAPED_QUOTE + ESCAPED_QUOTE + ")*+"
-                                                            + ESCAPED_QUOTE;
+                                                             + "(?:[^\"\\\\]++|\\\\(?!\")|"
+                                                             + ESCAPED_QUOTE + ESCAPED_QUOTE + ")*+"
+                                                             + ESCAPED_QUOTE;
     private static final Pattern CQL_NORMALIZATION_PATTERN = Pattern.compile(QUOTED_TEXT_PATTERN.pattern()
-                                                                            + "|" + ESCAPED_IDENTIFIER_PATTERN
-                                                                            + "|\\\\[rn]");
+                                                                             + "|" + ESCAPED_IDENTIFIER_PATTERN
+                                                                             + "|\\\\[rn]");
     // single-quoted literals have already been masked; consume quoted identifiers atomically
     private static final String STATEMENT_TAIL_PATTERN = "(?:[^;\"]++|" + QUOTED_IDENTIFIER_PATTERN + ")*+;";
 

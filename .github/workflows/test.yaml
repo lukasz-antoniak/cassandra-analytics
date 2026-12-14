@@ -28,7 +28,7 @@ on:
 jobs:
   build-jdk11:
     name: Compile and build (JDK 11)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Setup JDK
@@ -38,6 +38,8 @@ jobs:
           java-version: 11
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Cache Maven repository
         uses: actions/cache@v4
         with:
@@ -73,13 +75,25 @@ jobs:
 
           ./scripts/build-dependencies.sh
 
-          ./gradlew --no-daemon --max-workers=2 codeCheckTasks
-      - name: Cache workspace
-        id: cache-build-save
-        uses: actions/cache/save@v4
+          # Populate the dependency cache for both Scala profiles
+          for scala in 2.12 2.13; do
+            SCALA_VERSION="$scala" ./gradlew --no-daemon --max-workers=2 --no-build-cache \
+              clean assemble codeCheckTasks check test --test-dry-run
+          done
+      - name: Archive Gradle dependencies
+        run: |
+          tar --exclude='*.lock' --exclude='*.lck' --exclude='gc.properties' \
+            -cf "$RUNNER_TEMP/gradle-dependencies.tar" \
+            -C "${GRADLE_USER_HOME:-$HOME/.gradle}" caches/modules-2 wrapper/dists
+      - name: Upload Gradle dependencies
+        uses: actions/upload-artifact@v4
         with:
-          path: ${{ github.workspace }}
-          key: build-jdk11-${{ github.sha }}
+          name: gradle-dependencies-jdk11
+          path: ${{ runner.temp }}/gradle-dependencies.tar
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+          overwrite: true
       - name: Upload dtest jars
         uses: actions/upload-artifact@v4
         with:
@@ -93,7 +107,7 @@ jobs:
   # Test jobs download the dtest jars built with their selected JDK.
   build-jdk17:
     name: Compile and build (JDK 17)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Setup JDK
@@ -103,6 +117,8 @@ jobs:
           java-version: 17
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Cache Maven repository
         uses: actions/cache@v4
         with:
@@ -140,10 +156,16 @@ jobs:
 
           ./scripts/build-dependencies.sh
 
-          ./gradlew codeCheckTasks
-      - name: Cache workspace
-        id: cache-build-save
-        uses: actions/cache/save@v4
+          # Populate the dependency cache for the Spark 4 profile
+          ./gradlew --no-daemon --max-workers=2 --no-build-cache \
+            clean assemble codeCheckTasks check test --test-dry-run
+      - name: Archive Gradle dependencies
+        run: |
+          tar --exclude='*.lock' --exclude='*.lck' --exclude='gc.properties' \
+            -cf "$RUNNER_TEMP/gradle-dependencies.tar" \
+            -C "${GRADLE_USER_HOME:-$HOME/.gradle}" caches/modules-2 wrapper/dists
+      - name: Upload Gradle dependencies
+        uses: actions/upload-artifact@v4
         with:
           path: ${{ github.workspace }}
           key: build-jdk17-${{ github.sha }}
@@ -161,7 +183,7 @@ jobs:
     # Each matrix entry downloads the dtest jars for matrix.jdk,
     # but `needs:` cannot be matrix-conditional so we wait on both builds.
     needs: [build-jdk11, build-jdk17]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
         include:
@@ -193,8 +215,16 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.jdk }}
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Download Gradle dependencies
+        uses: actions/download-artifact@v4
+        with:
+          name: gradle-dependencies-jdk${{ matrix.jdk }}
+          path: ${{ runner.temp }}
+      - name: Restore Gradle dependencies
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+          tar -xf "$RUNNER_TEMP/gradle-dependencies.tar" \
+            -C "${GRADLE_USER_HOME:-$HOME/.gradle}"
       - run: |
           sudo bash -c 'for i in {2..20}; do echo 127.0.0.${i} localhost${i} >> /etc/hosts; done'
           for i in {2..20}
@@ -225,7 +255,7 @@ jobs:
             export CASSANDRA_USE_JDK11=true
           fi
 
-          ./gradlew --stacktrace clean assemble check -x cassandra-analytics-integration-tests:test -Dcassandra.analytics.bridges.sstable_format=${{ matrix.sstable-format }}
+          ./gradlew --offline --stacktrace clean assemble check -x cassandra-analytics-integration-tests:test -Dcassandra.analytics.bridges.sstable_format=${{ matrix.sstable-format }}
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v4
@@ -291,8 +321,16 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: ${{ matrix.jdk }}
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Download Gradle dependencies
+        uses: actions/download-artifact@v4
+        with:
+          name: gradle-dependencies-jdk${{ matrix.jdk }}
+          path: ${{ runner.temp }}
+      - name: Restore Gradle dependencies
+        run: |
+          mkdir -p "${GRADLE_USER_HOME:-$HOME/.gradle}"
+          tar -xf "$RUNNER_TEMP/gradle-dependencies.tar" \
+            -C "${GRADLE_USER_HOME:-$HOME/.gradle}"
       - run: |
           sudo bash -c 'for i in {2..20}; do echo 127.0.0.${i} localhost${i} >> /etc/hosts; done'
           for i in {2..20}
@@ -325,7 +363,7 @@ jobs:
           export DTEST_JAR="dtest-${{ matrix.cassandra }}.jar"
           export CASSANDRA_VERSION=$(echo ${{ matrix.cassandra }} | cut -d'.' -f 1,2)
 
-          ./gradlew --stacktrace clean assemble
+          ./gradlew --offline --stacktrace clean assemble
 
           cd cassandra-analytics-integration-tests/src/test/java
           # Shuffle test classes using the commit SHA as seed for reproducible randomization,
@@ -355,7 +393,7 @@ jobs:
 
             if [ $SKIP == "false" ]; then
               echo Executing test $TEST_NAME
-              ./gradlew --stacktrace cassandra-analytics-integration-tests:test --tests $TEST_NAME --no-daemon || EXIT_STATUS=$?;
+              ./gradlew --offline --stacktrace cassandra-analytics-integration-tests:test --tests $TEST_NAME --no-daemon || EXIT_STATUS=$?;
               find build/test-results -name "*.xml" -exec cp {} "test-reports/$test_id/" \; 2>/dev/null || true
               [ -d "build/reports/tests" ] && cp -r build/reports/tests/. "test-reports/$test_id/html/" 2>/dev/null || true
             else
