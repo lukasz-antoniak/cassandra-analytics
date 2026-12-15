@@ -304,6 +304,8 @@ subprojects {
       doLast {
         configurations.testCompileClasspath.resolve()
         configurations.testRuntimeClasspath.resolve()
+        configurations.findByName('jacocoAgent')?.resolve()
+        configurations.findByName('jacocoAnt')?.resolve()
       }
     }
   }
