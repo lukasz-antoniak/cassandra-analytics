@@ -21,9 +21,11 @@ package org.apache.cassandra.spark.bulkwriter.cloudstorage;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
@@ -35,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.Range;
@@ -49,6 +52,7 @@ import org.apache.cassandra.spark.bulkwriter.CancelJobEvent;
 import org.apache.cassandra.spark.bulkwriter.ClusterInfo;
 import org.apache.cassandra.spark.bulkwriter.JobInfo;
 import org.apache.cassandra.spark.bulkwriter.RingInstance;
+import org.apache.cassandra.spark.bulkwriter.token.TokenRangeMapping;
 import org.apache.cassandra.spark.data.ReplicationFactor;
 import org.apache.cassandra.spark.exception.ImportFailedException;
 import org.apache.cassandra.spark.transports.storage.extensions.StorageTransportExtension;
@@ -399,10 +403,7 @@ public final class ImportCompletionCoordinator implements ImportCoordinator
     {
         LOGGER.info("Import succeeded. instance={} slice={}", instance.nodeName(), createSliceRequestPayload);
         createdRestoreSlice.addSucceededInstance(instance);
-        if (SATISFIED ==
-            createdRestoreSlice.checkForConsistencyLevel(job.getConsistencyLevel(),
-                                                         replicationFactor,
-                                                         job.getLocalDC()))
+        if (SATISFIED == checkConsistencyLevel(createdRestoreSlice))
         {
             satisfiedSlices.incrementAndGet();
             try
@@ -420,6 +421,32 @@ public final class ImportCompletionCoordinator implements ImportCoordinator
         }
     }
 
+    private CreatedRestoreSlice.ConsistencyLevelCheckResult checkConsistencyLevel(CreatedRestoreSlice slice)
+    {
+        return slice.checkForConsistencyLevel(job.getConsistencyLevel(),
+                                              pendingReplicasForSlice(slice),
+                                              replicationFactor,
+                                              job.getLocalDC());
+    }
+
+    private Set<RingInstance> pendingReplicasForSlice(CreatedRestoreSlice slice)
+    {
+        TokenRangeMapping<RingInstance> topology = cassandraTopologyMonitor.initialTopology();
+        Set<RingInstance> pendingInstances = topology.pendingInstances();
+        if (pendingInstances.isEmpty())
+        {
+            return pendingInstances;
+        }
+
+        CreateSliceRequestPayload payload = slice.sliceRequestPayload();
+        Range<BigInteger> range = Range.closed(payload.firstToken(), payload.endToken());
+        // Use the full write replica set, not just the replicas that uploaded or imported successfully.
+        return topology.getSubRanges(range).asMapOfRanges().values().stream()
+                       .flatMap(Collection::stream)
+                       .filter(pendingInstances::contains)
+                       .collect(Collectors.toSet());
+    }
+
     /**
      * Validate that all ranges should collect enough write acknowledges to satisfy the consistency level
      * It throws when there is any range w/o enough write acknowledges
@@ -431,9 +458,7 @@ public final class ImportCompletionCoordinator implements ImportCoordinator
         {
             for (CreatedRestoreSlice createdRestoreSlice : cloudStorageStreamResult.createdRestoreSlices)
             {
-                if (NOT_SATISFIED == createdRestoreSlice.checkForConsistencyLevel(job.getConsistencyLevel(),
-                                                                                  replicationFactor,
-                                                                                  job.getLocalDC()))
+                if (NOT_SATISFIED == checkConsistencyLevel(createdRestoreSlice))
                 {
                     unsatisfiedSlices.add(createdRestoreSlice);
                 }

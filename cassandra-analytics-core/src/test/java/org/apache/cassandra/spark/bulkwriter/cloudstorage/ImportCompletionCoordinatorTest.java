@@ -37,10 +37,13 @@ import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Range;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import o.a.c.sidecar.client.shaded.common.request.Request;
 import o.a.c.sidecar.client.shaded.common.request.data.CreateSliceRequestPayload;
@@ -225,6 +228,67 @@ class ImportCompletionCoordinatorTest
         assertThat(appliedObjectKeys.getAllValues())
                 .as("No object should be applied and reported")
                 .hasSize(0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "true, 2, false", "true, 3, true", "false, 2, true" })
+    void testAwaitWithPendingReplicas(boolean affectedRange, int acknowledgements, boolean expectedSuccess)
+    {
+        Range<BigInteger> range = Range.openClosed(BigInteger.ZERO, BigInteger.TEN);
+        Range<BigInteger> otherRange = Range.openClosed(BigInteger.TEN, BigInteger.valueOf(20));
+        List<RingInstance> normalReplicas = TokenRangeMappingUtils.getInstances(0, ImmutableMap.of("DC1", 3), 3);
+        RingInstance pendingReplica = new RingInstance(new RingEntry.Builder()
+                                                       .datacenter("DC1")
+                                                       .rack("Rack")
+                                                       .address("127.0.0.4")
+                                                       .fqdn("DC1-i4")
+                                                       .token("300000")
+                                                       .status("UP")
+                                                       .state("JOINING")
+                                                       .build());
+        ArrayListMultimap<RingInstance, Range<BigInteger>> ranges = ArrayListMultimap.create();
+        for (RingInstance replica : normalReplicas)
+        {
+            ranges.put(replica, range);
+            ranges.put(replica, otherRange);
+        }
+        ranges.put(pendingReplica, range);
+        topology = new TokenRangeMapping<>(Partitioner.Murmur3Partitioner, ranges, new HashSet<>(ranges.keySet()));
+        when(mockWriterContext.cluster().getTokenRangeMapping(anyBoolean())).thenReturn(topology);
+        when(mockJobInfo.importCoordinatorTimeoutMultiplier()).thenReturn(0.0);
+
+        Range<BigInteger> sliceRange = affectedRange ? range : otherRange;
+        CreateSliceRequestPayload payload = new CreateSliceRequestPayload("id", 0, "bucket", "key", "checksum",
+                                                                         sliceRange.lowerEndpoint().add(BigInteger.ONE),
+                                                                         sliceRange.upperEndpoint(), 234L, 123L);
+        CreatedRestoreSlice slice = new CreatedRestoreSlice(payload);
+        List<RingInstance> passed = new ArrayList<>(normalReplicas.subList(0, 2));
+        if (acknowledgements == 3)
+        {
+            passed.add(pendingReplica);
+        }
+        for (RingInstance replica : passed)
+        {
+            doReturn(CompletableFuture.completedFuture(null)).when(dataTransferApi)
+                    .createRestoreSliceFromDriver(eq(new SidecarInstanceImpl(replica.nodeName(), 9043)), eq(payload));
+        }
+        CloudStorageStreamResult result = new CloudStorageStreamResult("session", sliceRange, Collections.emptyList(),
+                                                                      passed, Collections.singleton(slice), 1, 0, 0);
+        ImportCompletionCoordinator coordinator = ImportCompletionCoordinator.of(0, mockWriterContext, dataTransferApi,
+                                                                                 writerValidator, Collections.singletonList(result),
+                                                                                 mockExtension, onCancelJob);
+        if (expectedSuccess)
+        {
+            coordinator.await();
+            assertThat(appliedObjectKeys.getAllValues()).containsExactly("key");
+        }
+        else
+        {
+            assertThatThrownBy(coordinator::await).isInstanceOf(ImportFailedException.class)
+                                                  .hasMessageContaining("Some of the token ranges cannot satisfy");
+            assertThat(coordinator.succeeded()).isFalse();
+            assertThat(appliedObjectKeys.getAllValues()).isEmpty();
+        }
     }
 
     @Test

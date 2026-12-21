@@ -20,15 +20,44 @@
 package org.apache.cassandra.spark.bulkwriter.cloudstorage;
 
 import java.math.BigInteger;
+import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
 
 import o.a.c.sidecar.client.shaded.common.request.data.CreateSliceRequestPayload;
+import org.apache.cassandra.spark.bulkwriter.token.ConsistencyLevel;
+import org.apache.cassandra.spark.common.model.CassandraInstance;
+import org.apache.cassandra.spark.data.ReplicationFactor;
 
+import static org.apache.cassandra.spark.bulkwriter.cloudstorage.CreatedRestoreSlice.ConsistencyLevelCheckResult.ALREADY_SATISFIED;
+import static org.apache.cassandra.spark.bulkwriter.cloudstorage.CreatedRestoreSlice.ConsistencyLevelCheckResult.NOT_SATISFIED;
+import static org.apache.cassandra.spark.bulkwriter.cloudstorage.CreatedRestoreSlice.ConsistencyLevelCheckResult.SATISFIED;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 class CreatedRestoreSliceTest
 {
+    @Test
+    void testConsistencyLevelWithPendingReplica()
+    {
+        CreateSliceRequestPayload req = new CreateSliceRequestPayload("id", 0, "bucket", "key", "checksum",
+                                                                      BigInteger.ONE, BigInteger.TEN, 234L, 123L);
+        CreatedRestoreSlice slice = new CreatedRestoreSlice(req);
+        ReplicationFactor rf = new ReplicationFactor(ReplicationFactor.ReplicationStrategy.NetworkTopologyStrategy,
+                                                     Collections.singletonMap("DC1", 3));
+        CassandraInstance pendingReplica = mock(CassandraInstance.class);
+        slice.addSucceededInstance(mock(CassandraInstance.class));
+        slice.addSucceededInstance(mock(CassandraInstance.class));
+        assertThat(slice.checkForConsistencyLevel(ConsistencyLevel.CL.QUORUM,
+                                                  Collections.singleton(pendingReplica), rf, null)).isEqualTo(NOT_SATISFIED);
+
+        slice.addSucceededInstance(pendingReplica);
+        assertThat(slice.checkForConsistencyLevel(ConsistencyLevel.CL.QUORUM,
+                                                  Collections.singleton(pendingReplica), rf, null)).isEqualTo(SATISFIED);
+        assertThat(slice.checkForConsistencyLevel(ConsistencyLevel.CL.QUORUM,
+                                                  Collections.singleton(pendingReplica), rf, null)).isEqualTo(ALREADY_SATISFIED);
+    }
+
     @Test
     void testEqualsAndHashcode()
     {

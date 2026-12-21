@@ -20,7 +20,7 @@
 package org.apache.cassandra.spark.bulkwriter.cloudstorage;
 
 import java.io.Serializable;
-import java.util.Collections;
+import java.util.Collection;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -93,11 +93,13 @@ public class CreatedRestoreSlice implements Serializable
      * Check whether the slice satisfies the consistency level
      *
      * @param consistencyLevel  consistency level to check
+     * @param pendingReplicas   pending write replicas for this slice's token range
      * @param replicationFactor replication factor to check
      * @param localDC           local DC name if any
      * @return check result, either not satisfied, satisfied, or already satisfied
      */
     public synchronized ConsistencyLevelCheckResult checkForConsistencyLevel(ConsistencyLevel consistencyLevel,
+                                                                             Collection<? extends CassandraInstance> pendingReplicas,
                                                                              ReplicationFactor replicationFactor,
                                                                              String localDC)
     {
@@ -107,7 +109,7 @@ public class CreatedRestoreSlice implements Serializable
         }
 
         if (!succeededInstances().isEmpty()
-            && consistencyLevel.canBeSatisfied(succeededInstances(), Collections.emptyList(), replicationFactor, localDC))
+            && consistencyLevel.canBeSatisfied(succeededInstances(), pendingReplicas, replicationFactor, localDC))
         {
             isSatisfied = true;
             return ConsistencyLevelCheckResult.SATISFIED;
